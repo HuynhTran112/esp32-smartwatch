@@ -59,48 +59,13 @@ Peripherals are split across four physical buses so high-rate display transfers 
 - **UART1 (`9600 bps`, `4 KB` RX Ring Buffer):** Streams raw NMEA 0183 sentences from the GT-U8 GNSS module.
 - **RTC Timekeeping:** Uses an external `32.768 kHz` crystal wired directly to the ESP32-S3 RTC domain (`CONFIG_RTC_CLK_SRC_EXT_CRYS=y`), keeping wall-clock time across deep-sleep cycles without an external I2C RTC chip.
 
-```mermaid
-flowchart LR
-    subgraph MCU["ESP32-S3 (Dual-Core Xtensa LX7 @ 240 MHz)"]
-        C1["Core 1 (APP_CPU)<br/>LVGL UI & Touch"]
-        C0["Core 0 (PRO_CPU)<br/>Sensors, GNSS, BLE, Wi-Fi OTA"]
-        MEM["16 MB Flash + 2 MB Quad PSRAM (80 MHz)<br/>32.768 kHz External RTC Crystal"]
-    end
-
-    subgraph UI_BUS["Display, Touch & Haptics"]
-        LCD["ST7789 1.83-inch TFT<br/>240x284 RGB565"]
-        BLK["LCD Backlight<br/>LEDC PWM 5 kHz (GPIO 2)"]
-        TP["CST816S Touch<br/>Addr 0x15 (INT GPIO 14)"]
-        VIB["Coin Vibration Motor<br/>LEDC PWM 200 Hz (GPIO 12)"]
-        BTN["Power Button<br/>Active-Low / EXT1 Wake (GPIO 1)"]
-    end
-
-    subgraph SENS_BUS["Shared I2C1 Sensor Bus & GNSS"]
-        IMU["BMI270 6-Axis IMU<br/>Addr 0x68"]
-        PPG["MAX30102 HR / SpO2<br/>Addr 0x57"]
-        BAT["MAX17048G Fuel Gauge<br/>Addr 0x36 + 3.7V 300 mAh Li-Po"]
-        GPS["GT-U8 GNSS Module<br/>NMEA 0183 + PPS (GPIO 4)"]
-    end
-
-    subgraph RADIO["2.4 GHz Radio"]
-        APP["Flutter Mobile App<br/>Telemetry, Maps HUD, OTA Trigger"]
-        HTTPS["HTTPS Firmware Server<br/>Dual-Bank Binary"]
-    end
-
-    C1 -->|"SPI2 @ 40 MHz (GDMA)"| LCD
-    C1 -->|"LEDC Ch0"| BLK
-    C1 <-->|"I2C0 @ 400 kHz"| TP
-    C0 -->|"LEDC Ch1"| VIB
-    BTN -->|"GPIO 1"| C0
-
-    C0 <-->|"I2C1 @ 400 kHz"| IMU
-    C0 <-->|"I2C1 @ 400 kHz"| PPG
-    C0 <-->|"I2C1 @ 400 kHz"| BAT
-    GPS -->|"UART1 @ 9600 bps"| C0
-
-    C0 <-->|"BLE GATT (Bluedroid)"| APP
-    HTTPS -->|"On-Demand Wi-Fi STA"| C0
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/arch_hardware_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="img/arch_hardware_light.svg">
+    <img alt="ESP32-S3 Smartwatch Hardware and Isolated Bus Architecture" src="img/arch_hardware_light.svg" width="100%">
+  </picture>
+</p>
 
 ---
 
@@ -108,41 +73,13 @@ flowchart LR
 
 The firmware pins real-time UI rendering to **Core 1** and isolates all blocking I/O, sensor DSP, filesystem writes, and wireless stacks on **Core 0**:
 
-```mermaid
-flowchart TB
-    subgraph CORE0["Core 0 (PRO_CPU) — Peripherals, DSP & Connectivity"]
-        HWT["hw_sens_task (Prio 2, 4 KB)<br/>Centralized I2C1 Polling & Bus Recovery<br/>IMU: 50 ms | PPG: 100 ms | Battery: 5 s | Key: 50 ms"]
-        GPST["gps_task (Prio 3, 6 KB) & gps_ctrl (Prio 2, 3 KB)<br/>UART1 NMEA Parser, Static-Drift Lock, SPIFFS Track Log"]
-        BLET["Bluedroid Stack + ble_control (Prio 2, 4 KB)<br/>ble_tel (Prio 1, 4 KB) & ble_track_send (Prio 1, 4 KB)"]
-        OTAT["watch_ota_task (Prio 3, 8 KB)<br/>On-Demand Wi-Fi STA & esp_https_ota Dual-Bank Writer"]
-    end
-
-    subgraph IPC["Thread-Safe Cross-Core Synchronization"]
-        MUT["FreeRTOS Mutexes & Spinlocks (portMUX_TYPE)<br/>Sensor Snapshots, GPS Metrics, Wi-Fi State, SPIFFS"]
-        QUE["FreeRTOS Queues<br/>Haptic Pulses, GPS Control, BLE Track Stream"]
-        LVLOCK["lvgl_port_lock()<br/>Guarded Popup, Navigation & Shutdown UI Updates"]
-    end
-
-    subgraph CORE1["Core 1 (APP_CPU) — Graphics, Gestures & Power State"]
-        LVT["LVGL Render Task (Prio 6, 8 KB)<br/>8 ms Tick | 2x 48-Line PSRAM Partial Buffers<br/>CST816S Gestures & Double-Tap Wake"]
-        SLPT["ui_sleep (Prio 5, 4 KB)<br/>Deferred Sensor Shutdown & EXT1 Deep-Sleep Entry"]
-        WDT["ui_guard esp_timer (10 s Period)<br/>Triggers esp_restart() on >30 s UI Heartbeat Stall"]
-    end
-
-    HWT --> MUT
-    GPST --> MUT
-    BLET <--> MUT
-    BLET --> QUE
-    HWT --> LVLOCK
-    BLET --> LVLOCK
-    OTAT --> BLET
-
-    MUT --> LVT
-    QUE --> GPST
-    LVLOCK --> LVT
-    LVT --> SLPT
-    WDT -.->|"Monitors Heartbeat"| LVT
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/arch_rtos_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="img/arch_rtos_light.svg">
+    <img alt="Dual-Core FreeRTOS SMP and IPC Architecture" src="img/arch_rtos_light.svg" width="100%">
+  </picture>
+</p>
 
 ### Why Tasks Are Split This Way
 1. **Jitter-Free Touch and Scrolling on Core 1:** The LVGL task runs at Priority `6` on Core 1 with dedicated `SPI2` GDMA and `I2C0` touch access. Heavy Wi-Fi TLS handshakes, SPIFFS flash sector erases, or `I2C1` retries on Core 0 never stall frame rendering.

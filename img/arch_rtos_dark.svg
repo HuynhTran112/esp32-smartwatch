@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 456" width="960" height="456">
+  <defs>
+    <filter id="sh" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000000" flood-opacity="0.25"/>
+    </filter>
+    <marker id="arr-ipc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#F59E0B"/>
+    </marker>
+    <marker id="arr-c1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#38BDF8"/>
+    </marker>
+    <marker id="arr-wdt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#F87171"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Card -->
+  <rect x="2" y="2" width="956" height="452" rx="14" fill="#0D1117" stroke="#30363D" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" letter-spacing="0.6" fill="#F0F6FC">DUAL-CORE FREERTOS SMP &amp; IPC ARCHITECTURE</text>
+  <text x="932" y="34" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#8B949E">1 kHz Tick · UI Isolated on Core 1 · Blocking IO on Core 0</text>
+  <line x1="28" y1="48" x2="932" y2="48" stroke="#30363D" stroke-width="1"/>
+
+  <!-- ==================== COLUMN 1: CORE 0 (x=24..320) ==================== -->
+  <rect x="24" y="66" width="296" height="366" rx="12" fill="#161B22" stroke="#2DD4BF" stroke-width="1.6" filter="url(#sh)"/>
+  <rect x="40" y="80" width="76" height="20" rx="5" fill="#112E2B"/>
+  <text x="78" y="93.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="700" fill="#5EEAD4">CORE 0</text>
+  <text x="126" y="94" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#E6EDF3">PRO_CPU · IO &amp; Wireless</text>
+
+  <!-- Task 1: hw_sens_task -->
+  <rect x="40" y="114" width="264" height="68" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2"/>
+  <text x="52" y="136" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">hw_sens_task</text>
+  <rect x="208" y="122" width="84" height="18" rx="4" fill="#112E2B"/>
+  <text x="250" y="134.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.8" font-weight="700" fill="#5EEAD4">Prio 2 · 4KB</text>
+  <text x="52" y="155" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#9CA3AF">Single I2C1 Owner (IMU, PPG, Fuel Gauge)</text>
+  <text x="52" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#8B949E">9-Clock SCL Stuck-Bus Recovery + Key Poll</text>
+
+  <!-- Task 2: gps_task -->
+  <rect x="40" y="194" width="264" height="68" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2"/>
+  <text x="52" y="216" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">gps_task + gps_ctrl</text>
+  <rect x="208" y="202" width="84" height="18" rx="4" fill="#112E2B"/>
+  <text x="250" y="214.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.8" font-weight="700" fill="#5EEAD4">Prio 3 · 6KB</text>
+  <text x="52" y="235" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#9CA3AF">UART1 NMEA Parser &amp; &lt;1.5 km/h Drift Lock</text>
+  <text x="52" y="251" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#8B949E">PSRAM Track Buffer + SPIFFS Route Flush</text>
+
+  <!-- Task 3: Bluedroid + ble_tel -->
+  <rect x="40" y="274" width="264" height="68" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2"/>
+  <text x="52" y="296" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">Bluedroid + ble_tel</text>
+  <rect x="208" y="282" width="84" height="18" rx="4" fill="#112E2B"/>
+  <text x="250" y="294.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.8" font-weight="700" fill="#5EEAD4">Prio 2/1 · 4KB</text>
+  <text x="52" y="315" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#9CA3AF">GATT Telemetry (2s Sport / 30s Idle)</text>
+  <text x="52" y="331" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#8B949E">Maps HUD Sync, NVS Cache &amp; Route Stream</text>
+
+  <!-- Task 4: watch_ota_task -->
+  <rect x="40" y="354" width="264" height="64" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2"/>
+  <text x="52" y="376" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">watch_ota_task</text>
+  <rect x="208" y="362" width="84" height="18" rx="4" fill="#112E2B"/>
+  <text x="250" y="374.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.8" font-weight="700" fill="#5EEAD4">Prio 3 · 8KB</text>
+  <text x="52" y="395" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#9CA3AF">On-Demand Wi-Fi STA &amp; HTTPS Dual-Bank OTA</text>
+  <text x="52" y="409" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#8B949E">Streams OTA_STAT Progress over BLE</text>
+
+  <!-- ==================== COLUMN 2: IPC BOUNDARY (x=368..572) ==================== -->
+  <rect x="368" y="66" width="204" height="366" rx="12" fill="#1C1810" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <text x="470" y="92" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700" fill="#FCD34D">LOCK-SAFE IPC BOUNDARY</text>
+
+  <!-- IPC 1: Mutex & Spinlocks -->
+  <rect x="384" y="122" width="172" height="82" rx="9" fill="#161B22" stroke="#F59E0B" stroke-width="1.4" filter="url(#sh)"/>
+  <text x="470" y="145" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#E6EDF3">Mutex &amp; Spinlocks</text>
+  <text x="470" y="163" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#FCD34D">portMUX_TYPE · Semaphores</text>
+  <text x="470" y="181" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#9CA3AF">Non-blocking Sensor, GPS</text>
+  <text x="470" y="195" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#9CA3AF">&amp; Wi-Fi State Snapshots</text>
+
+  <!-- IPC 2: lvgl_port_lock -->
+  <rect x="384" y="222" width="172" height="78" rx="9" fill="#161B22" stroke="#F59E0B" stroke-width="1.4" filter="url(#sh)"/>
+  <text x="470" y="245" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="700" fill="#E6EDF3">lvgl_port_lock()</text>
+  <text x="470" y="263" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#9CA3AF">Guarded Cross-Core UI</text>
+  <text x="470" y="278" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#9CA3AF">Popups, Maps HUD &amp; Dialogs</text>
+
+  <!-- IPC 3: FreeRTOS Queues -->
+  <rect x="384" y="318" width="172" height="86" rx="9" fill="#161B22" stroke="#F59E0B" stroke-width="1.4" filter="url(#sh)"/>
+  <text x="470" y="341" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#E6EDF3">FreeRTOS Queues</text>
+  <text x="470" y="359" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" fill="#FCD34D">xQueueSend / Worker Tasks</text>
+  <text x="470" y="377" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#9CA3AF">GPS Control, 200 Hz Haptics,</text>
+  <text x="470" y="391" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#9CA3AF">BLE Toggle &amp; Track Chunks</text>
+
+  <!-- ==================== COLUMN 3: CORE 1 (x=622..936, inner cards x=638..898, right gutter x=898..936) ==================== -->
+  <rect x="622" y="66" width="314" height="366" rx="12" fill="#161B22" stroke="#38BDF8" stroke-width="1.6" filter="url(#sh)"/>
+  <rect x="638" y="80" width="76" height="20" rx="5" fill="#0C2D48"/>
+  <text x="676" y="93.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="700" fill="#7DD3FC">CORE 1</text>
+  <text x="724" y="94" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#E6EDF3">APP_CPU · Real-Time UI</text>
+
+  <!-- LVGL Render Task -->
+  <rect x="638" y="116" width="262" height="106" rx="9" fill="#161B22" stroke="#38BDF8" stroke-width="1.8"/>
+  <text x="652" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" fill="#E6EDF3">LVGL Render Task</text>
+  <rect x="804" y="125" width="84" height="19" rx="4" fill="#0C2D48"/>
+  <text x="846" y="138" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.8" font-weight="700" fill="#7DD3FC">Prio 6 · 8KB</text>
+  <text x="652" y="162" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#9CA3AF">· 8 ms Refresh · 2x 48-Line PSRAM Buffers</text>
+  <text x="652" y="181" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#9CA3AF">· SPI2 40 MHz GDMA Partial Frame Flush</text>
+  <text x="652" y="200" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#9CA3AF">· I2C0 Touch Gestures &amp; Double-Tap Wake</text>
+
+  <!-- ui_guard Watchdog -->
+  <rect x="638" y="250" width="262" height="68" rx="8" fill="#0D1117" stroke="#F87171" stroke-width="1.3"/>
+  <text x="652" y="273" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">ui_guard Watchdog</text>
+  <rect x="794" y="259" width="94" height="18" rx="4" fill="#21262D" stroke="#30363D" stroke-width="0.8"/>
+  <text x="841" y="271.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="700" fill="#F87171">esp_timer 10s</text>
+  <text x="652" y="293" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#9CA3AF">Checks Core 1 UI Heartbeat Timestamp</text>
+  <text x="652" y="308" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#8B949E">Calls esp_restart() if Stalled &gt; 30 s</text>
+
+  <!-- ui_sleep Deferred Worker -->
+  <rect x="638" y="346" width="262" height="72" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.3"/>
+  <text x="652" y="369" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700" fill="#E6EDF3">ui_sleep Worker</text>
+  <rect x="804" y="355" width="84" height="18" rx="4" fill="#0C2D48"/>
+  <text x="846" y="367.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.8" font-weight="700" fill="#7DD3FC">Prio 5 · 4KB</text>
+  <text x="652" y="389" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#9CA3AF">Deferred Sensor Standby &amp; ST7789 Off</text>
+  <text x="652" y="405" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" fill="#8B949E">Latches Vibrator LOW + EXT1 Deep Sleep</text>
+
+  <!-- ==================== ZERO-CROSSING ORTHOGONAL ARROWS ==================== -->
+  <!-- Core 0 -> Mutex Snapshots -> Core 1 LVGL -->
+  <line x1="304" y1="148" x2="380" y2="148" stroke="#F59E0B" stroke-width="1.8" marker-end="url(#arr-ipc)"/>
+  <path d="M 304 214 L 344 214 L 344 178 L 380 178" fill="none" stroke="#F59E0B" stroke-width="1.8" marker-end="url(#arr-ipc)"/>
+  <line x1="556" y1="150" x2="634" y2="150" stroke="#F59E0B" stroke-width="1.8" marker-end="url(#arr-ipc)"/>
+
+  <!-- Core 0 Events -> lvgl_port_lock -> Core 1 LVGL (turns at x=590, y=180..260) -->
+  <path d="M 304 294 L 344 294 L 344 261 L 380 261" fill="none" stroke="#F59E0B" stroke-width="1.8" marker-end="url(#arr-ipc)"/>
+  <path d="M 556 261 L 590 261 L 590 180 L 634 180" fill="none" stroke="#F59E0B" stroke-width="1.8" marker-end="url(#arr-ipc)"/>
+
+  <!-- Core 1 UI Commands -> FreeRTOS Queues <-> Core 0 Workers (turns at x=606, y=206..361: ZERO crossing with x=590!) -->
+  <line x1="308" y1="361" x2="380" y2="361" stroke="#F59E0B" stroke-width="1.8" marker-start="url(#arr-ipc)" marker-end="url(#arr-ipc)"/>
+  <path d="M 638 206 L 606 206 L 606 361 L 560 361" fill="none" stroke="#F59E0B" stroke-width="1.8" marker-end="url(#arr-ipc)"/>
+
+  <!-- Internal Core 1: Watchdog checks LVGL (center vertical) & LVGL signals ui_sleep via clean right gutter x=918 -->
+  <line x1="752" y1="250" x2="752" y2="226" stroke="#F87171" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-wdt)"/>
+  <path d="M 900 170 L 918 170 L 918 382 L 904 382" fill="none" stroke="#38BDF8" stroke-width="1.7" marker-end="url(#arr-c1)"/>
+</svg>
