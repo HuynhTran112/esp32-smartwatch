@@ -1,23 +1,23 @@
 # ESP32-S3 Healthcare Smartwatch with GPS Tracking
 
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-v5.2.2-blue.svg)](https://docs.espressif.com/projects/esp-idf/en/v5.2.2/esp32s3/index.html)
-[![RTOS](https://img.shields.io/badge/RTOS-FreeRTOS%20SMP-orange.svg)](#dual-core-freertos-architecture)
+[![RTOS](https://img.shields.io/badge/RTOS-FreeRTOS%20SMP-orange.svg)](#dual-core-freertos-design)
 [![LVGL](https://img.shields.io/badge/LVGL-v8.4.0-green.svg)](https://docs.lvgl.io/8.4/)
-[![BLE](https://img.shields.io/badge/BLE-Bluedroid%20GATT-purple.svg)](#ble-protocol-and-hybrid-wi-fi-ota)
+[![BLE](https://img.shields.io/badge/BLE-Bluedroid%20GATT-purple.svg)](#ble-sync-and-on-demand-wi-fi-ota)
 [![Flutter](https://img.shields.io/badge/Companion%20App-Flutter%203.x-02569B.svg)](#getting-started)
 
-Touchscreen wearable built around an **ESP32-S3 (16 MB Flash, 2 MB Quad PSRAM)** running **dual-core FreeRTOS** and **LVGL 8.4**, paired with a **Flutter** Android/iOS companion app over **Bluetooth Low Energy (Bluedroid GATT Server)**. The watch measures heart rate, SpO2, and step count on-device, logs outdoor walking and cycling routes with an on-board GNSS receiver to SPIFFS, mirrors Google Maps turn-by-turn directions from the phone, and downloads dual-bank firmware updates over on-demand Wi-Fi HTTPS.
+A touchscreen smartwatch built on the ESP32-S3 (`16 MB` Flash, `2 MB` Quad PSRAM) running dual-core FreeRTOS and LVGL 8.4, paired over BLE with a Flutter mobile app. On the wrist, it measures heart rate, SpO2, and step cadence, records outdoor walking and cycling routes to SPIFFS with an on-board GNSS receiver, displays turn-by-turn Google Maps directions pushed from the phone, and pulls dual-bank firmware updates over HTTPS when Wi-Fi is switched on.
 
 ---
 
 ## Table of Contents
 
 - [Demo and Hardware Prototype](#demo-and-hardware-prototype)
-- [Hardware and Bus Architecture](#hardware-and-bus-architecture)
-- [Dual-Core FreeRTOS Architecture](#dual-core-freertos-architecture)
+- [Hardware and Bus Topology](#hardware-and-bus-topology)
+- [Dual-Core FreeRTOS Design](#dual-core-freertos-design)
 - [Flash Partitioning and Memory Layout](#flash-partitioning-and-memory-layout)
-- [Sensor Algorithms and Validation](#sensor-algorithms-and-validation)
-- [BLE Protocol and Hybrid Wi-Fi OTA](#ble-protocol-and-hybrid-wi-fi-ota)
+- [On-Device Sensor Processing](#on-device-sensor-processing)
+- [BLE Sync and On-Demand Wi-Fi OTA](#ble-sync-and-on-demand-wi-fi-ota)
 - [Power Management and Fault Recovery](#power-management-and-fault-recovery)
 - [Hardware Pinout](#hardware-pinout)
 - [Getting Started](#getting-started)
@@ -44,20 +44,14 @@ Touchscreen wearable built around an **ESP32-S3 (16 MB Flash, 2 MB Quad PSRAM)**
     <img src="https://img.youtube.com/vi/B9uUKMm424g/hqdefault.jpg" width="72%" alt="ESP32-S3 Smartwatch Video Demo">
   </a>
   <br>
-  <em>Watch full hardware demonstration on YouTube: <a href="https://youtu.be/B9uUKMm424g" target="_blank" rel="noopener noreferrer">https://youtu.be/B9uUKMm424g</a></em>
+  <em>Full hardware demonstration on YouTube: <a href="https://youtu.be/B9uUKMm424g" target="_blank" rel="noopener noreferrer">https://youtu.be/B9uUKMm424g</a></em>
 </p>
 
 ---
 
-## Hardware and Bus Architecture
+## Hardware and Bus Topology
 
-Peripherals are split across four physical buses so high-rate display transfers and sensor FIFO reads do not block capacitive touch input:
-
-- **SPI2 (`40 MHz`, GDMA):** Drives the `1.83"` ST7789 IPS panel (`240 x 284`, RGB565) with hardware DMA transfers (`queue depth = 10`).
-- **I2C Port 0 (`400 kHz`, Dedicated UI Bus):** Connects exclusively to the CST816S touch controller (`0x15`) so touch polling on Core 1 never waits behind multi-byte sensor transactions.
-- **I2C Port 1 (`400 kHz`, Shared Sensor Bus):** Connects the BMI270 6-axis IMU (`0x68`), MAX30102 optical PPG sensor (`0x57`), and MAX17048G battery fuel gauge (`0x36`), serialized by a single owner task on Core 0.
-- **UART1 (`9600 bps`, `4 KB` RX Ring Buffer):** Streams raw NMEA 0183 sentences from the GT-U8 GNSS module.
-- **RTC Timekeeping:** Uses an external `32.768 kHz` crystal wired directly to the ESP32-S3 RTC domain (`CONFIG_RTC_CLK_SRC_EXT_CRYS=y`), keeping wall-clock time across deep-sleep cycles without an external I2C RTC chip.
+Early wearable prototypes often put the touch controller and all I2C sensors on one shared bus, which makes swipe gestures stutter whenever an optical FIFO burst or sensor retry holds the line. On this PCB, peripherals are separated across four physical interfaces:
 
 <p align="center">
   <picture>
@@ -67,11 +61,13 @@ Peripherals are split across four physical buses so high-rate display transfers 
   </picture>
 </p>
 
+The `1.83"` ST7789 IPS panel (`240 x 284`, RGB565) runs on `SPI2` at `40 MHz` with GDMA (`queue depth = 10`), and the CST816S touch IC (`0x15`) gets `I2C_NUM_0` (`400 kHz`) to itself. The three slower sensors — BMI270 IMU (`0x68`), MAX30102 pulse oximeter (`0x57`), and MAX17048G fuel gauge (`0x36`) — share `I2C_NUM_1` (`400 kHz`) under a single polling task. The GT-U8 GNSS receiver streams NMEA 0183 sentences into `UART1` (`9600 bps`, `4 KB` RX ring buffer). Wall-clock time across deep-sleep cycles comes from an external `32.768 kHz` crystal wired directly to the ESP32-S3 RTC domain (`CONFIG_RTC_CLK_SRC_EXT_CRYS=y`), saving the board area and quiescent draw of a standalone I2C RTC chip.
+
 ---
 
-## Dual-Core FreeRTOS Architecture
+## Dual-Core FreeRTOS Design
 
-The firmware pins real-time UI rendering to **Core 1** and isolates all blocking I/O, sensor DSP, filesystem writes, and wireless stacks on **Core 0**:
+UI rendering is pinned to **Core 1 (`APP_CPU`)**, while sensor polling, NMEA parsing, SPIFFS writes, and the wireless stacks run on **Core 0 (`PRO_CPU`)**.
 
 <p align="center">
   <picture>
@@ -81,10 +77,9 @@ The firmware pins real-time UI rendering to **Core 1** and isolates all blocking
   </picture>
 </p>
 
-### Why Tasks Are Split This Way
-1. **Jitter-Free Touch and Scrolling on Core 1:** The LVGL task runs at Priority `6` on Core 1 with dedicated `SPI2` GDMA and `I2C0` touch access. Heavy Wi-Fi TLS handshakes, SPIFFS flash sector erases, or `I2C1` retries on Core 0 never stall frame rendering.
-2. **Single-Owner `I2C1` Serialization (`hw_sens_task`):** Rather than letting UI screens query sensors directly across cores, `hw_sens_task` owns `I2C_NUM_1` on Core 0 and publishes latest readings into mutex-guarded snapshots (`hardware_i2c_sensor_get_*`). This prevents multi-master bus collisions and priority inversion.
-3. **Deferred Sleep Execution (`ui_sleep`):** Confirming shutdown inside an LVGL button callback signals `ui_sleep` instead of halting hardware in-place, letting LVGL release its mutex cleanly before sensors and the ST7789 panel power down.
+Keeping LVGL (`Priority 6`, `8 KB` stack) on Core 1 means a slow TLS handshake during OTA or a flash sector erase in SPIFFS on Core 0 never drops display frames. On Core 0, UI screens never touch `I2C_NUM_1` directly; `hw_sens_task` (`Priority 2`) is the sole bus owner and publishes readings into mutex-guarded structs (`hardware_i2c_sensor_get_*`), avoiding cross-core bus collisions and priority inversion.
+
+Shutdown is also decoupled from the GUI thread. When the user taps "Power Off" in the shutdown dialog, the LVGL callback signals `ui_sleep` (`Priority 5`, Core 1) rather than halting hardware inline, so LVGL releases its port lock cleanly before sensors and the display power down.
 
 ---
 
@@ -92,58 +87,63 @@ The firmware pins real-time UI rendering to **Core 1** and isolates all blocking
 
 ### Custom 16 MB Flash Partition Table (`partitions_custom.csv`)
 
-| Partition | Type / SubType | Size | Purpose |
+| Partition | Type / SubType | Size | Role |
 | :--- | :--- | :--- | :--- |
-| `nvs` | `data / nvs` | `256 KB` (`0x40000`) | User settings, saved Wi-Fi credentials, activity index, offline health records |
+| `nvs` | `data / nvs` | `256 KB` (`0x40000`) | User settings, saved Wi-Fi credentials, activity index, offline health cache |
 | `otadata` | `data / ota` | `8 KB` (`0x2000`) | Active dual-bank boot slot selector |
 | `phy_init` | `data / phy` | `4 KB` (`0x1000`) | RF calibration data |
 | `ota_0` | `app / ota_0` | `3 MB` (`0x300000`) | Primary firmware slot |
-| `ota_1` | `app / ota_1` | `3 MB` (`0x300000`) | Secondary firmware slot for fail-safe rollback |
-| `storage` | `data / spiffs` | `4 MB` (`0x400000`) | GNSS workout route logs (`/spiffs/current.tmp` and saved sessions) |
+| `ota_1` | `app / ota_1` | `3 MB` (`0x300000`) | Secondary firmware slot for rollback-safe OTA |
+| `storage` | `data / spiffs` | `4 MB` (`0x400000`) | GNSS workout track files (`/spiffs/current.tmp` and saved sessions) |
 
-### Flash `.rodata` vs Internal SRAM vs 2 MB Quad PSRAM
-- **Flash `.rodata` (DROM XIP):** Stores `const` pre-compiled LVGL bitmap icons, custom C font glyphs (`font_12.c` through `font_48.c`), and the `8 KB` Bosch BMI270 microcode array (`bmi270_config_file`) without consuming RAM.
-- **Internal SRAM:** Holds all FreeRTOS task stacks, ISR handlers, `portMUX_TYPE` critical-section state, small allocations (`<= 32 B`), and a mandatory `32 KB` internal DMA reserve (`CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768`) so SPI and wireless DMA descriptors never starve.
-- **2 MB Quad PSRAM (`80 MHz`, `MALLOC_CAP_SPIRAM`):** Holds dynamic Bluedroid allocations (`CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST=y`), in-memory GNSS track points, and the **adaptive LVGL display buffers**:
-  - At boot, `watch_lvgl_port_init()` inspects free PSRAM. When sufficient headroom is available (`>= 111.6 KB`), it allocates **double 48-line partial buffers (`2 x 23,040 B`)** in PSRAM and lowers the LVGL refresh period to `8 ms`.
-  - If PSRAM is low, it degrades cleanly to a single `48`-line PSRAM buffer (`12 ms` period) or a `1/10`-screen single buffer (`13,632 B`) in internal SRAM (`16 ms` period).
+### How Flash, Internal SRAM, and PSRAM Are Divided
 
----
+Pre-compiled UI icons, custom LVGL fonts (`12 px` to `48 px`), and the `8 KB` Bosch BMI270 microcode blob (`bmi270_config_file`) are declared `const` and stay in Flash `.rodata` (DROM XIP) instead of eating RAM. Internal SRAM is kept for FreeRTOS task stacks, interrupt handlers, `portMUX_TYPE` spinlocks, allocations `<= 32 B`, and a reserved `32 KB` internal DMA pool (`CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768`) so SPI and radio DMA descriptors never fail allocation under load.
 
-## Sensor Algorithms and Validation
-
-Detailed Draw.io subsystem flowcharts are documented in [FLOWCHARTS.md](FLOWCHARTS.md).
-
-| Subsystem | Hardware & Sampling | On-Device Processing Pipeline | Field Validation |
-| :--- | :--- | :--- | :--- |
-| **Step & Cadence Counter** | `BMI270` (`I2C1 @ 400 kHz`), `+-4g` (`4096 LSB/g`), polled every `50 ms` (`20 Hz`) | Uploads `8 KB` Bosch ASIC microcode in `64 B` chunks at boot; computes 3D Signal Vector Magnitude ($\sqrt{a_x^2 + a_y^2 + a_z^2}$), removes `1g` static gravity via IIR low-pass ($\alpha = 0.08$), applies dual-threshold hysteresis (`0.28g` arm / `0.15g` release, `300-1500 ms` cadence window, `2`-step warmup), and classifies walking vs running (`>= 145 SPM`). | **~5% step error** against manual step counts |
-| **Heart Rate & SpO2** | `MAX30102` (`I2C1 @ 400 kHz`), `50 Hz` sample rate, `18-bit` ADC, `32`-sample FIFO polled every `100 ms` | Runs automatic LED current gain control (`0x20-0xE0` in `1.6 mA` steps to keep IR DC between `45k` and `180k` counts), IIR bandpass filtering, peak detection with median beat-interval estimation, and Beer-Lambert ratio-of-ratios $R$ for SpO2. Suppresses SpO2 output during running motion (`WATCH_MOTION_RUNNING`) and enters hardware shutdown (`0x00`) when leaving the Health screen. | **~5% HR / SpO2 error** at rest compared with a fingertip pulse oximeter |
-| **Outdoor GNSS Tracker** | `GT-U8` (`UART1 @ 9600 bps`, `4 KB` RX ring buffer) | Custom empty-field-safe NMEA parser (`$GNRMC`, `$GNGGA`, `$GNGSV`); requires `>= 4` satellites and `HDOP <= 5.0`, applies `< 1.5 km/h` stationary drift lock (`3` moving / `5` stationary confirmation fixes), rejects urban multipath spikes via turn-angle and segment-speed bounds (`25 m/s` cap), smooths weak fixes with EMA ($\alpha = 0.15$), and flushes tracks to SPIFFS while keeping a `128 KB` filesystem safety reserve. | **~1% distance error** under open sky; **~5% error** under multipath noise |
-| **Battery Fuel Gauge** | `MAX17048G` (`I2C1 @ 400 kHz`), polled every `5 s` | Reads cell voltage (`78.125 uV/LSB`) and ModelGauge state-of-charge (`SOC%`) for status-bar rendering, BLE telemetry, and low-battery shutdown protection. | Direct hardware ModelGauge SOC readout |
+The `2 MB` Quad PSRAM (`80 MHz`) absorbs Bluedroid dynamic buffers (`CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST=y`), in-memory GPS track points, and the LVGL draw buffers. At boot, `watch_lvgl_port_init()` checks free PSRAM before committing to a buffer layout: with at least `111,616 B` (`~109 KiB`) free, it allocates double `48`-line partial buffers (`2 x 23,040 B`) in PSRAM with an `8 ms` refresh period; if PSRAM headroom is tighter, it drops to a single `48`-line PSRAM buffer (`12 ms`) or a `1/10`-screen buffer (`13,632 B`) in internal SRAM (`16 ms`).
 
 ---
 
-## BLE Protocol and Hybrid Wi-Fi OTA
+## On-Device Sensor Processing
 
-The watch runs a custom **ESP-IDF Bluedroid GATT Server** (`Service UUID: 12345678-1234-1234-1234-123456789abc`, `Characteristic UUID: abcd1234-ab12-cd34-ef56-123456789abc`) secured with **LE Secure Connections MITM pairing (static passkey `123456`)** and payloads up to `512 B`:
+Subsystem flowcharts for each driver are available in [FLOWCHARTS.md](FLOWCHARTS.md).
 
-- **Adaptive Live Telemetry (`TEL|...`):** Streams step count, GNSS distance, speed, battery SOC, HR, SpO2, active sport mode, fix status, coordinates, satellite count, HDOP, and average $C/N_0$ every **`2 s` during active workouts** and every **`30 s` while idle**.
-- **Offline Health Cache Sync (`HTH|...`):** Measurements saved to NVS while disconnected are flushed automatically (`100 ms` pacing per record) as soon as BLE reconnects, then cleared from NVS upon acknowledgment.
-- **Google Maps Turn-by-Turn Mirroring (`NAV|...`) & Notifications:** Mirrors maneuver direction, distance-to-turn, street names, and smartphone app notifications onto the watch screen with configurable `200 Hz` PWM haptic alerts.
-- **Chunked SPIFFS Route Sync:** Streams recorded workout tracks from `/spiffs` to the Flutter app via a dedicated worker task (`ble_track_send`) without allocating full route files on the heap.
-- **Power-Aware Wi-Fi HTTPS OTA (`OTA_URL|...` -> `OTA_STAT|...`):**
-  1. Wi-Fi stays powered off during normal daily wear.
-  2. The Flutter app pushes the firmware HTTPS URL over BLE.
-  3. `watch_ota_task` starts Wi-Fi STA in Modem Sleep (`20 s` association/DHCP timeout), validates TLS via `esp_crt_bundle`, streams the binary into the inactive `3 MB` OTA slot (`ota_0` or `ota_1`), reports live progress percentages (`OTA_STAT|R|<pct>`) back over BLE, and reboots into the updated partition.
+### Step & Cadence Detection (`BMI270`, ~5% error)
+The BMI270 has no ROM firmware of its own, so `imu_init()` uploads the `8 KB` Bosch ASIC configuration image in `64-byte` I2C chunks at boot and sets the accelerometer range to `+-4g` (`4096 LSB/g`). Every `50 ms` (`20 Hz`), `imu_update_steps()` computes the 3D acceleration vector magnitude ($\sqrt{a_x^2 + a_y^2 + a_z^2}$) so wrist angle does not matter, strips static `1g` gravity with a first-order IIR low-pass filter ($\alpha = 0.08$), and runs the dynamic residual through a hysteresis detector (`0.28g` trigger, `0.15g` release, `300-1500 ms` cadence window). Requiring a `2`-step rhythmic warmup filters out isolated arm gestures, and step rates `>= 145 SPM` classify the user as running. Against manual step counts, error stays around `5%`.
+
+### Heart Rate & SpO2 (`MAX30102`, ~5% error at rest)
+While the Health screen is open, `hw_sens_task` drains the MAX30102's `32`-sample `18-bit` FIFO every `100 ms` (`50 Hz` sample rate). An automatic gain loop steps Red and IR LED currents between `0x20` and `0xE0` (`1.6 mA` per step every `1.5 s`) to hold the IR DC baseline inside `45k-180k` counts across loose or tight strap fits, gating measurements on wrist contact (`IR >= 12,000`).
+
+Heart rate is extracted from a `200`-sample (`4 s`) bandpass-filtered window ($\alpha_{HP} = 0.061$, $\alpha_{LP} = 0.45$) by sorting inter-peak intervals (`>= 270 ms` apart) and taking the median to ignore isolated motion spikes. SpO2 uses the Red/IR AC-to-DC ratio $R = (AC_{\text{Red}}/DC_{\text{Red}}) / (AC_{\text{IR}}/DC_{\text{IR}})$ evaluated through Maxim's quadratic calibration curve ($-45.060 R^2 + 30.354 R + 94.845$). Because wrist running corrupts optical AC amplitude, the driver suppresses SpO2 updates whenever the IMU reports `WATCH_MOTION_RUNNING`, and writes `0x00` (hardware shutdown) as soon as the user exits the Health screen. Resting readings match a fingertip pulse oximeter within roughly `5%`.
+
+### Outdoor GNSS Route Logging (`GT-U8`, ~1% open-sky / ~5% multipath error)
+`gps_parser.c` uses a custom tokenizer that preserves empty comma-delimited fields in incomplete `$GNRMC`, `$GNGGA`, and `$GNGSV` sentences (where standard `strtok()` misaligns columns before a 3D fix). Fixes must have `>= 4` satellites and `HDOP <= 5.0`. To stop accumulated distance from creeping upward while standing at a traffic light, `gps_tracker.c` locks position below `1.5 km/h` (`3` moving / `5` stationary confirmation fixes), rejects multipath jumps exceeding `25 m/s` or sharp impossible turn angles, and applies weak-signal EMA smoothing ($\alpha = 0.15$). Accepted points flush to `/spiffs/current.tmp` while keeping a `128 KB` SPIFFS free-space reserve. Open-sky route distance tracks within `~1%` (`~5%` under urban multipath).
+
+### Battery Monitoring (`MAX17048G`)
+Polled every `5 s` on `I2C_NUM_1` for cell voltage (`78.125 uV/LSB`) and ModelGauge state-of-charge (`SOC%`), feeding the status bar and BLE telemetry.
+
+---
+
+## BLE Sync and On-Demand Wi-Fi OTA
+
+The watch exposes a custom **ESP-IDF Bluedroid GATT Server** (`Service: 12345678-1234-1234-1234-123456789abc`, `Characteristic: abcd1234-ab12-cd34-ef56-123456789abc`) with **LE Secure Connections MITM pairing (static passkey `123456`)** and a `512-byte` local MTU. Application frames carry a `*XXXX` `CRC-16-CCITT` (`0x1021`) trailer so corrupted payloads are caught before parsing.
+
+- **Live Telemetry & Offline Cache:** `ble_tel` pushes `TEL|...` packets every `2 s` during active workouts and every `30 s` when idle. If the phone was out of range during a heart-rate check, saved NVS records flush automatically as `HTH|hr|spo2|ts` (`100 ms` apart) upon reconnection and clear once sent.
+- **Navigation HUD & Route Streaming:** Incoming `NAV|...` packets render Google Maps turn arrows, street names, and distance-to-turn on the watch with `200 Hz` PWM haptic cues. Completed SPIFFS workout tracks stream to Flutter in small chunks via `ble_track_send` with an end-to-end `CRC-32` check, avoiding large heap allocations.
+- **Hybrid BLE-Triggered Wi-Fi HTTPS OTA:** Leaving Wi-Fi associated all day would drain a `300 mAh` cell quickly, so Wi-Fi stays off during normal wear. To update firmware, the Flutter app sends the binary URL over BLE (`OTA_URL|...`). `watch_ota_task` brings up Wi-Fi STA in Modem Sleep (`20 s` association timeout), verifies TLS against `esp_crt_bundle`, streams the image into the inactive `3 MB` slot (`ota_0` or `ota_1`), reports `OTA_STAT|R|<pct>` progress over BLE, and reboots into the new partition.
 
 ---
 
 ## Power Management and Fault Recovery
 
-- **Deep Sleep and Two-Stage Pocket-Bump Filter:** Holding the power button (`GPIO 1`) for `1.5 s` opens a shutdown confirmation dialog. Before calling `esp_deep_sleep_start()`, the firmware stops GNSS, puts MAX30102 and BMI270 into standby/suspend, turns off the ST7789 panel, latches `GPIO 12` (vibrator) low with `gpio_hold_en()`, and enables **`EXT1` wakeup on `GPIO 1` only** (touch wakeup is disabled in deep sleep to prevent false wakeups). On `EXT1` wakeup, `app_main()` samples `GPIO 1` for **`75 x 20 ms = 1.5 s`** before initializing SPI or the backlight; short accidental presses drop immediately back to deep sleep.
-- **Runtime Screen Timeout and Double-Tap Wake:** During active operation, turning off the backlight enters a low-power screen-off state. `custom_touch_read_cb()` suppresses widget clicks while dark and wakes the backlight on either a **`100-500 ms` capacitive double-tap** (when Quick Wake is enabled) or a short power-button press (`50-1500 ms` with `500 ms` debounce).
-- **Reactive 9-Clock `I2C1` Stuck-Bus Recovery:** If an I2C slave holds `SDA` low mid-byte after a brownout or transient glitch, `hardware_i2c_sensor_i2c_recover_stuck_bus()` tears down the I2C master driver, switches `SDA` (`GPIO 19`) and `SCL` (`GPIO 8`) to open-drain GPIO, bit-bangs up to `9` clock pulses on `SCL` to flush the stuck shift register, and re-initializes `I2C_NUM_1` (throttled by a `30 s` cooldown).
-- **LVGL Heartbeat Watchdog (`ui_guard`):** A periodic `10 s` `esp_timer` checks the timestamp of the last Core 1 UI frame update and invokes `esp_restart()` if the GUI thread stalls for more than `30 s`.
+### Deep Sleep and Pocket-Bump Filter
+Holding the power key (`GPIO 1`) for `1.5 s` opens a shutdown confirmation prompt. Before calling `esp_deep_sleep_start()`, `ui_sleep` stops GNSS, puts MAX30102 and BMI270 into standby/suspend, turns off the ST7789 panel, latches `GPIO 12` (vibrator) low via `gpio_hold_en()` so the motor cannot buzz during sleep, and enables **`EXT1` wakeup on `GPIO 1` only** (touch wakeup is left off in deep sleep to avoid false triggers against clothing). When `EXT1` wakes the chip, `app_main()` checks that `GPIO 1` stays held low for **`75 x 20 ms = 1.5 s`** before initializing SPI or the backlight; brief accidental bumps return straight to deep sleep.
+
+### Screen Timeout and Double-Tap Wake
+While the watch is awake with its backlight timed out, `custom_touch_read_cb()` intercepts touch events so stray taps do not click hidden widgets, waking the screen on either a **`100-500 ms` double-tap** (when Quick Wake is enabled) or a short button press (`50-1500 ms`, `500 ms` debounce).
+
+### Reactive 9-Clock I2C Recovery & UI Watchdog
+If a voltage dip leaves an `I2C1` slave holding `SDA` low mid-byte, `hardware_i2c_sensor_i2c_recover_stuck_bus()` uninstalls the I2C driver, reconfigures `GPIO 19` (`SDA`) and `GPIO 8` (`SCL`) as open-drain outputs, bit-bangs up to `9` clock pulses on `SCL` to clear the stuck shift register, and re-initializes the bus (throttled by a `30 s` cooldown so an unplugged sensor does not spam recovery). Separately, a `10 s` periodic `esp_timer` (`ui_guard`) checks the Core 1 render timestamp and triggers `esp_restart()` if LVGL ever stalls for more than `30 s`.
 
 ---
 
@@ -154,23 +154,14 @@ The watch runs a custom **ESP-IDF Bluedroid GATT Server** (`Service UUID: 123456
 
 | Peripheral | Signal | ESP32-S3 GPIO | Bus / Configuration |
 | :--- | :--- | :--- | :--- |
-| **ST7789 TFT (`240x284`)** | `SCLK` | `GPIO 40` | `SPI2_HOST` Clock (`40 MHz`) |
-| | `MOSI` | `GPIO 39` | `SPI2_HOST` Master Out Slave In |
-| | `RST` | `GPIO 38` | Hardware Reset |
-| | `DC` | `GPIO 42` | Data / Command Select |
-| | `CS` | `GPIO 41` | Chip Select |
+| **ST7789 TFT (`240x284`)** | `SCLK` / `MOSI` | `GPIO 40` / `GPIO 39` | `SPI2_HOST` (`40 MHz` GDMA) |
+| | `RST` / `DC` / `CS` | `GPIO 38` / `42` / `41` | Panel control lines |
 | | `BLK` | `GPIO 2` | `LEDC_CHANNEL_0` PWM (`5 kHz`, `8-bit`, `RC_FAST_CLK`) |
-| **CST816S Touch (`0x15`)** | `SDA` | `GPIO 48` | `I2C_NUM_0` Data (`400 kHz`, internal pull-up) |
-| | `SCL` | `GPIO 47` | `I2C_NUM_0` Clock (`400 kHz`, internal pull-up) |
-| | `INT` | `GPIO 14` | Touch Interrupt (Active-Low) |
-| | `RST` | `GPIO 21` | Touch Reset |
-| **Shared Sensor Bus** | `SDA` | `GPIO 19` | `I2C_NUM_1` Data (`400 kHz`: `BMI270`, `MAX30102`, `MAX17048G`) |
-| | `SCL` | `GPIO 8` | `I2C_NUM_1` Clock (`400 kHz`) |
-| | `IMU_INT` | `GPIO 20` | BMI270 Interrupt Pin |
-| | `HR_INT` | `GPIO 13` | MAX30102 Interrupt Pin |
-| | `BAT_ALRT` | `GPIO 11` | MAX17048G Low-Battery Alert Pin |
-| **GT-U8 GNSS** | `UART_TX` | `GPIO 5` | `UART_NUM_1` TX -> GNSS RX (`9600 bps`) |
-| | `UART_RX` | `GPIO 6` | `UART_NUM_1` RX <- GNSS TX (`9600 bps`) |
+| **CST816S Touch (`0x15`)** | `SDA` / `SCL` | `GPIO 48` / `GPIO 47` | `I2C_NUM_0` (`400 kHz`, internal pull-up) |
+| | `INT` / `RST` | `GPIO 14` / `GPIO 21` | Active-Low touch IRQ / Reset |
+| **Shared Sensor Bus** | `SDA` / `SCL` | `GPIO 19` / `GPIO 8` | `I2C_NUM_1` (`400 kHz`: `BMI270`, `MAX30102`, `MAX17048G`) |
+| | `IMU_INT` / `HR_INT` / `BAT_ALRT` | `GPIO 20` / `13` / `11` | Sensor interrupt & low-battery alert lines |
+| **GT-U8 GNSS** | `UART_TX` / `UART_RX` | `GPIO 5` / `GPIO 6` | `UART_NUM_1` (`9600 bps`, TX -> GPS RX, RX <- GPS TX) |
 | | `PPS` | `GPIO 4` | Pulse-Per-Second input |
 | **Haptics & Key** | `VIB` | `GPIO 12` | `LEDC_CHANNEL_1` PWM (`200 Hz`, held LOW in deep sleep) |
 | | `PWR_KEY` | `GPIO 1` | Active-Low Power / Wakeup Button (`EXT1`) |
@@ -182,9 +173,9 @@ The watch runs a custom **ESP-IDF Bluedroid GATT Server** (`Service UUID: 123456
 ## Getting Started
 
 ### Prerequisites
-- **Hardware:** ESP32-S3 module with **16 MB Flash and 2 MB Quad PSRAM** (`ESP32-S3-WROOM-1-N16R2` or equivalent custom PCB) and `32.768 kHz` external crystal.
-- **Firmware Toolchain:** [ESP-IDF v5.2.2](https://docs.espressif.com/projects/esp-idf/en/v5.2.2/esp32s3/get-started/index.html) (managed components `lvgl/lvgl 8.4.0`, `espressif/esp_lvgl_port 2.7.2`, `espressif/esp_lcd_touch_cst816s 1.1.1`, and `jbrilha/esp_lcd_st7789 1.0.2` are locked in `dependencies.lock`).
-- **Mobile Toolchain:** Flutter SDK `3.x` (Android device with BLE & Notification Listener permissions recommended for notification/Maps mirroring).
+- **Hardware:** ESP32-S3 module with **16 MB Flash and 2 MB Quad PSRAM** (`ESP32-S3-WROOM-1-N16R2` or custom PCB) and `32.768 kHz` external crystal.
+- **Firmware Toolchain:** [ESP-IDF v5.2.2](https://docs.espressif.com/projects/esp-idf/en/v5.2.2/esp32s3/get-started/index.html) (`lvgl/lvgl 8.4.0` and `espressif/esp_lvgl_port 2.7.2` versions are locked in `dependencies.lock`).
+- **Mobile Toolchain:** Flutter SDK `3.x`.
 
 ### 1. Build and Flash Firmware
 ```bash
@@ -197,9 +188,8 @@ idf.py -p COM3 flash monitor   # Replace COM3 with your serial port (e.g. /dev/t
 ```
 
 ### 2. Extract and Run the Companion Flutter App
-The Flutter companion project is archived in `app.rar` at the repository root:
 ```bash
-tar -xf app.rar                # Built-in bsdtar on Windows 10/11, macOS, and Linux (or use 7-Zip / WinRAR)
+tar -xf app.rar                # Built-in bsdtar on Windows 10/11, macOS, and Linux (or 7-Zip / WinRAR)
 cd app
 flutter pub get
 flutter run
@@ -221,10 +211,10 @@ esp32-smartwatch/
 │   └── Kconfig.projbuild       # Custom menuconfig options (BLE passkey, OTA URL, heap monitor)
 ├── components/
 │   ├── assets/                 # Flash .rodata icons and custom LVGL fonts (12 px - 48 px)
-│   ├── bluetooth/              # Bluedroid GATT Server, MITM pairing, Maps HUD & route chunking
+│   ├── bluetooth/              # Bluedroid GATT Server, MITM pairing, CRC-16/32 framing, Maps HUD
 │   ├── drivers/                # board_config.h GPIO map and 200 Hz LEDC vibration motor driver
 │   ├── network/                # Spinlock-guarded Wi-Fi STA state machine & HTTPS OTA service
-│   ├── sensors/                # Centralized I2C1 task, 9-clock recovery, BMI270, MAX30102, MAX17048G, GT-U8
+│   ├── sensors/                # Single-owner I2C1 task, 9-clock recovery, BMI270, MAX30102, MAX17048G, GT-U8
 │   ├── services/               # NVS settings/offline health cache & SPIFFS workout route logger
 │   └── ui/                     # LVGL screens, edge-swipe navigation, double-tap wake, deferred sleep
 └── app.rar                     # Flutter companion mobile app source archive
